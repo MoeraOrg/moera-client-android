@@ -339,7 +339,9 @@ public class MediaUploadOperations {
                 return;
             }
             if (MediaUploadScheduler.usesJobs(android.os.Build.VERSION.SDK_INT)) {
-                current.jobId = allocateJobId(current.mediaId);
+                if (current.jobId == null) {
+                    current.jobId = allocateJobId(current.mediaId);
+                }
                 current.workId = null;
             } else {
                 current.jobId = null;

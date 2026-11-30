@@ -88,6 +88,7 @@ public class MediaUploadScheduler {
         extras.putLong(EXTRA_CONFIRMED_BYTES, upload.confirmedBytes);
         NetworkRequest network = new NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build();
         long remaining = Math.max(1, upload.size - upload.confirmedBytes);
         JobInfo job = new JobInfo.Builder(
@@ -141,7 +142,14 @@ public class MediaUploadScheduler {
             return false;
         }
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
-        return scheduler != null && scheduler.getPendingJob(upload.jobId) != null;
+        JobInfo pendingJob = scheduler != null ? scheduler.getPendingJob(upload.jobId) : null;
+        if (pendingJob == null) {
+            return false;
+        }
+        // A persisted job from an older app version can still require a non-VPN network.
+        NetworkRequest network = pendingJob.getRequiredNetwork();
+        return network == null || !network.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            || scheduler.getPendingJobReason(upload.jobId) == JobScheduler.PENDING_JOB_REASON_EXECUTING;
     }
 
     private boolean isWorkScheduled(MediaUploadEntity upload) {
