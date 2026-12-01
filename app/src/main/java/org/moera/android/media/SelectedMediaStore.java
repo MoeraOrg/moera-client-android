@@ -2,6 +2,8 @@ package org.moera.android.media;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 
 import android.content.Context;
 import android.content.Intent;
@@ -14,6 +16,8 @@ import org.moera.android.media.database.SelectedMediaEntity;
 /** Persists selected sources until upload ownership is transferred or the selection is discarded. */
 public class SelectedMediaStore {
 
+    // Android grants belong to the app. Selections of the same URI share a single grant.
+    private static final Map<Uri, Integer> pendingReadGrants = new HashMap<>();
     private final Context context;
     private final SelectedMediaDao dao;
     private final File thumbnailDirectory;
@@ -35,6 +39,42 @@ public class SelectedMediaStore {
         dao.insert(toEntity(media));
     }
 
+    boolean takeReadGrant(Uri uri) {
+        synchronized (pendingReadGrants) {
+            try {
+                context.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (RuntimeException e) {
+                return false;
+            }
+            pendingReadGrants.merge(uri, 1, Integer::sum);
+            return true;
+        }
+    }
+
+    void finishPreparing(Uri uri) {
+        synchronized (pendingReadGrants) {
+            pendingReadGrants.computeIfPresent(uri, (key, count) -> count == 1 ? null : count - 1);
+            releaseUnusedGrant(uri);
+        }
+    }
+
+    private static File sharedDirectory(Context context) {
+        return new File(context.getNoBackupFilesDir(), "shared-media");
+    }
+
+    File createSharedFile(String id) throws IOException {
+        File directory = sharedDirectory(context);
+        if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+            throw new IOException("Cannot create shared media directory");
+        }
+        return new File(directory, id);
+    }
+
+    static boolean isSharedCopy(Context context, SelectedMedia media) {
+        File file = new File(sharedDirectory(context), media.id());
+        return file.getName().equals(media.id()) && Uri.fromFile(file).equals(media.uri());
+    }
+
     @Nullable
     public SelectedMedia get(String id) {
         SelectedMediaEntity entity = dao.get(id);
@@ -42,17 +82,36 @@ public class SelectedMediaStore {
     }
 
     public void discard(String id) {
-        SelectedMedia media = get(id);
-        if (media == null || dao.delete(id) == 0) {
-            return;
+        SelectedMedia media;
+        synchronized (pendingReadGrants) {
+            media = get(id);
+            if (media == null || dao.delete(id) == 0) {
+                return;
+            }
+            if (media.grantPersisted()) {
+                releaseUnusedGrant(media.uri());
+            }
         }
-        releaseGrant(media);
+        if (isSharedCopy(context, media)) {
+            //noinspection ResultOfMethodCallIgnored
+            new File(sharedDirectory(context), id).delete();
+        }
         deleteThumbnail(media.thumbnailPath());
     }
 
     public void discardOlderThan(long timestamp) {
         for (SelectedMediaEntity media : dao.getOlderThan(timestamp)) {
             discard(media.id);
+        }
+        // A process death during import can leave a partial copy before its row is inserted.
+        File[] files = sharedDirectory(context).listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (file.lastModified() < timestamp && dao.get(file.getName()) == null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    file.delete();
+                }
+            }
         }
     }
 
@@ -82,13 +141,13 @@ public class SelectedMediaStore {
         );
     }
 
-    private void releaseGrant(SelectedMedia media) {
-        if (!media.grantPersisted()) {
+    private void releaseUnusedGrant(Uri uri) {
+        if (pendingReadGrants.containsKey(uri) || dao.hasUri(uri.toString())) {
             return;
         }
         try {
             context.getContentResolver().releasePersistableUriPermission(
-                media.uri(), Intent.FLAG_GRANT_READ_URI_PERMISSION
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
             );
         } catch (RuntimeException ignored) {
             // The provider or the system may already have revoked the grant.

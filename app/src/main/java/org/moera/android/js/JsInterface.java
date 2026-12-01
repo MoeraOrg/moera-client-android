@@ -468,7 +468,7 @@ public class JsInterface {
     @JavascriptInterface
     public void assignMediaUploadsToDraft(String draftId) {
         if (webClientCapabilities.isNativeMediaUploadEnabled()) {
-            mediaUploadOperations.assignToDraft(draftId);
+            mediaUploadOperations.assignToDraft(draftId, webClientCapabilities);
         }
     }
 

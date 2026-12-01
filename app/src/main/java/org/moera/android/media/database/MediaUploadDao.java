@@ -23,10 +23,10 @@ public interface MediaUploadDao {
     @Query("SELECT * FROM media_upload WHERE media_id = :mediaId")
     MediaUploadEntity get(String mediaId);
 
-    @Query("SELECT * FROM media_upload WHERE home_location = :homeLocation AND state != 'CANCELED'")
+    @Query("SELECT * FROM media_upload WHERE home_location = :homeLocation AND state != 'CANCELED' ORDER BY rowid")
     List<MediaUploadEntity> getRetained(String homeLocation);
 
-    @Query("SELECT media_id FROM media_upload WHERE draft_id IS NULL AND home_location = :homeLocation")
+    @Query("SELECT media_id FROM media_upload WHERE draft_id IS NULL AND home_location = :homeLocation ORDER BY rowid")
     List<String> getUnassignedIds(String homeLocation);
 
     @Query(

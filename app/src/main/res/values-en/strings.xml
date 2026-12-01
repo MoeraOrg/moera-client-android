@@ -17,4 +17,6 @@
     <string name="media_upload_completed">Uploaded %1$s</string>
     <string name="media_upload_failed">Could not upload %1$s</string>
     <string name="media_upload_cancel">Cancel</string>
+    <string name="media_share_connect">Sign in to Moera, then share the media again.</string>
+    <string name="media_share_failed">Could not open all shared images and videos.</string>
 </resources>

@@ -17,4 +17,6 @@
     <string name="media_upload_completed">Завантажено: %1$s</string>
     <string name="media_upload_failed">Не вдалося завантажити: %1$s</string>
     <string name="media_upload_cancel">Скасувати</string>
+    <string name="media_share_connect">Увійдіть у Moera й надішліть медіафайли ще раз.</string>
+    <string name="media_share_failed">Не вдалося відкрити всі передані зображення та відео.</string>
 </resources>

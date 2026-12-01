@@ -17,4 +17,6 @@
     <string name="media_upload_completed">Загружено: %1$s</string>
     <string name="media_upload_failed">Не удалось загрузить: %1$s</string>
     <string name="media_upload_cancel">Отменить</string>
+    <string name="media_share_connect">Войдите в Moera и отправьте медиафайлы ещё раз.</string>
+    <string name="media_share_failed">Не удалось открыть все переданные изображения и видео.</string>
 </resources>

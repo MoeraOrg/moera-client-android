@@ -152,11 +152,12 @@ public class MediaUploadRunner {
         if (media == null) {
             throw new MediaUploadFailure("source-missing", "Selected media is no longer available", false);
         }
-        if (!ContentResolver.SCHEME_CONTENT.equals(media.uri().getScheme())) {
+        if (ContentResolver.SCHEME_CONTENT.equals(media.uri().getScheme())) {
+            if (!media.grantPersisted() || !hasPersistedReadGrant(media.uri())) {
+                throw new MediaUploadFailure("source-permission", "Selected media permission was lost", false);
+            }
+        } else if (media.grantPersisted() || !SelectedMediaStore.isSharedCopy(context, media)) {
             throw new MediaUploadFailure("source-invalid", "Selected media URI is invalid", false);
-        }
-        if (!media.grantPersisted() || !hasPersistedReadGrant(media.uri())) {
-            throw new MediaUploadFailure("source-permission", "Selected media permission was lost", false);
         }
         if (media.size() <= 0 || media.size() > Integer.MAX_VALUE || media.size() != upload.size) {
             throw new MediaUploadFailure("source-size", "Selected media size is invalid", false);

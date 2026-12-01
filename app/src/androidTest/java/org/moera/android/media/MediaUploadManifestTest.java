@@ -9,6 +9,7 @@ import java.util.Arrays;
 import android.Manifest;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
@@ -19,10 +20,23 @@ import androidx.test.filters.SdkSuppress;
 import androidx.work.impl.foreground.SystemForegroundService;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.moera.android.MainActivity;
 
 @RunWith(AndroidJUnit4.class)
 @SuppressWarnings("deprecation") // The int flag overloads also support Android versions before API 33.
 public class MediaUploadManifestTest {
+
+    @Test
+    public void receivesImageAndVideoShares() {
+        Context context = ApplicationProvider.getApplicationContext();
+        for (String action : Arrays.asList(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
+            for (String type : Arrays.asList("image/jpeg", "video/mp4", "*/*")) {
+                Intent share = new Intent(action).setType(type).setPackage(context.getPackageName());
+                assertEquals(action + " " + type, new ComponentName(context, MainActivity.class),
+                    share.resolveActivity(context.getPackageManager()));
+            }
+        }
+    }
 
     @Test
     public void durableUploadPermissionsAreDeclared() throws PackageManager.NameNotFoundException {

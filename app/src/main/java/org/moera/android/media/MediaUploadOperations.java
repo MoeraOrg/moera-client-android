@@ -13,10 +13,12 @@ import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.IntConsumer;
 
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Base64;
+import android.util.Log;
 import androidx.annotation.Nullable;
 import okhttp3.OkHttpClient;
 import org.moera.android.BuildConfig;
@@ -110,10 +112,46 @@ public class MediaUploadOperations {
         });
     }
 
-    public void assignToDraft(String draftId) {
+    public void startShared(MediaShare share, String shareId, String homeLocation, IntConsumer afterScheduling) {
+        commandExecutor.execute(() -> {
+            var preparer = new MediaSelectionPreparer(context, selectedMediaStore);
+            int queued = 0;
+            try {
+                for (int i = 0; i < share.uris().size(); i++) {
+                    String token = currentToken();
+                    if (!isCurrentHome(homeLocation) || token == null || token.isBlank()) {
+                        break;
+                    }
+                    // The same activity launch can be restored halfway through importing a batch.
+                    String id = shareId + "-" + i;
+                    try {
+                        if (get(id) == null) {
+                            SelectedMedia retained = selectedMediaStore.get(id);
+                            SelectedMediaInfo item = retained != null
+                                ? describe(retained) : preparer.prepareShared(id, share.uris().get(i), share);
+                            enqueue(item, homeLocation, false, null, null);
+                        }
+                        queued++;
+                    } catch (MediaSelectionException | RuntimeException e) {
+                        if (BuildConfig.DEBUG) {
+                            Log.w("MediaShare", "Cannot queue shared media", e);
+                        }
+                        if (get(id) == null) {
+                            selectedMediaStore.discard(id);
+                        }
+                    }
+                }
+            } finally {
+                afterScheduling.accept(queued);
+            }
+        });
+    }
+
+    public void assignToDraft(String draftId, WebClientCapabilities client) {
+        long generation = client.getWebClientGeneration();
         commandExecutor.execute(() -> {
             String homeLocation = currentHomeLocation();
-            if (homeLocation == null) {
+            if (homeLocation == null || !client.canAssignToDraft(draftId, generation)) {
                 return;
             }
             List<String> ids;
@@ -305,18 +343,30 @@ public class MediaUploadOperations {
             return;
         }
 
+        enqueue(describe(selectedMedia), homeLocation, downsize, draftId, clientId);
+    }
+
+    private static SelectedMediaInfo describe(SelectedMedia media) {
+        return new SelectedMediaInfo(
+            media.id(), media.displayName(), media.mimeType(), media.size(), readThumbnail(media.thumbnailPath())
+        );
+    }
+
+    private void enqueue(
+        SelectedMediaInfo item, String homeLocation, boolean downsize, @Nullable String draftId, @Nullable String clientId
+    ) {
         long now = System.currentTimeMillis();
         boolean mediaDownsize = downsize
-            && (MimeUtil.isImageType(selectedMedia.mimeType()) || MimeUtil.isVideoType(selectedMedia.mimeType()));
+            && (MimeUtil.isImageType(item.mimeType()) || MimeUtil.isVideoType(item.mimeType()));
         MediaUploadEntity upload = new MediaUploadEntity(
-            id,
+            item.id(),
             draftId,
             homeLocation,
             clientId,
-            selectedMedia.displayName(),
-            selectedMedia.mimeType(),
-            selectedMedia.size(),
-            readThumbnail(selectedMedia.thumbnailPath()),
+            item.name(),
+            item.mimeType(),
+            item.size(),
+            item.thumbnail(),
             MediaUploadState.QUEUED.name(),
             mediaDownsize,
             now,

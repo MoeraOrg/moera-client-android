@@ -18,6 +18,9 @@ public interface SelectedMediaDao {
     @Query("SELECT * FROM selected_media WHERE id = :id")
     SelectedMediaEntity get(String id);
 
+    @Query("SELECT EXISTS (SELECT 1 FROM selected_media WHERE uri = :uri)")
+    boolean hasUri(String uri);
+
     @Query(
         "SELECT * FROM selected_media AS selected "
         + "WHERE created_at < :timestamp "

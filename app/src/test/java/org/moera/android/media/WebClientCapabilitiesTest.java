@@ -38,4 +38,20 @@ public class WebClientCapabilitiesTest {
         assertNull(capabilities.getClientId());
     }
 
+    @Test
+    public void backgroundEditorDefersDraftClaimUntilItReturns() throws JSONException {
+        WebClientCapabilities capabilities = new WebClientCapabilities();
+        capabilities.set("{\"nativeMediaUpload\":1}");
+        long generation = capabilities.getWebClientGeneration();
+
+        assertFalse(capabilities.canAssignToDraft("draft", generation));
+        assertEquals("draft", capabilities.setEditorActive(true));
+        assertTrue(capabilities.canAssignToDraft("draft", generation));
+        capabilities.setEditorActive(false);
+        assertFalse(capabilities.canAssignToDraft("old", generation));
+        capabilities.reset();
+        assertNull(capabilities.setEditorActive(true));
+        assertFalse(capabilities.canAssignToDraft("old", generation));
+    }
+
 }

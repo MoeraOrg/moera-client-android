@@ -6,6 +6,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
@@ -38,11 +39,13 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.browser.customtabs.CustomTabsIntent;
 import androidx.core.app.ActivityCompat;
 import androidx.core.graphics.Insets;
+import androidx.core.os.BundleCompat;
 import androidx.core.os.LocaleListCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -55,6 +58,7 @@ import org.moera.android.js.JsInterface;
 import org.moera.android.js.JsInterfaceCallback;
 import org.moera.android.js.JsMessages;
 import org.moera.android.media.MediaSelectionCoordinator;
+import org.moera.android.media.MediaShare;
 import org.moera.android.media.MediaUploadListener;
 import org.moera.android.media.MediaUploadOperations;
 import org.moera.android.media.SelectedMediaStore;
@@ -230,6 +234,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private static final String TAG = MainActivity.class.getSimpleName();
+    private static final String STATE_SHARE_ID = "mediaShareId";
+    private static final String STATE_SHARE_HANDLED = "mediaShareHandled";
+    private static final String STATE_SHARE_INTENT = "mediaShareIntent";
+    private static final String STATE_SHARE_HOME = "mediaShareHome";
 
     private ActivityResultLauncher<String> writePermissionLauncher;
     private ActivityResultLauncher<String> notificationsPermissionLauncher;
@@ -245,10 +253,12 @@ public class MainActivity extends AppCompatActivity {
     private Settings settings;
     private JsMessages jsMessages;
     private WebClientCapabilities webClientCapabilities;
-    private SelectedMediaStore selectedMediaStore;
     private MediaSelectionCoordinator mediaSelectionCoordinator;
     private MediaUploadOperations mediaUploadOperations;
     private MediaUploadListener mediaUploadListener;
+    private String shareId;
+    private String shareHome;
+    private boolean shareHandled;
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenViewCallback;
     private int systemBarsBehavior;
@@ -257,6 +267,15 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        if (savedInstanceState != null) {
+            Intent intent = BundleCompat.getParcelable(savedInstanceState, STATE_SHARE_INTENT, Intent.class);
+            if (intent != null) {
+                setIntent(intent);
+            }
+            shareId = savedInstanceState.getString(STATE_SHARE_ID);
+            shareHome = savedInstanceState.getString(STATE_SHARE_HOME);
+            shareHandled = savedInstanceState.getBoolean(STATE_SHARE_HANDLED);
+        }
         if (!loadSettings()) {
             return;
         }
@@ -274,8 +293,33 @@ public class MainActivity extends AppCompatActivity {
             return insets;
         });
         initWebView();
+        openIntent();
         initConnectivityMonitor();
         initPush();
+    }
+
+    @Override
+    protected void onNewIntent(@NonNull Intent intent) {
+        super.onNewIntent(intent);
+        if (MediaShare.isShare(intent)) {
+            setIntent(intent);
+            shareId = null;
+            shareHome = null;
+            shareHandled = false;
+            webClientCapabilities.reset();
+            openIntent();
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle state) {
+        super.onSaveInstanceState(state);
+        if (MediaShare.isShare(getIntent())) {
+            state.putParcelable(STATE_SHARE_INTENT, MediaShare.forRecreation(getIntent(), shareHandled));
+            state.putString(STATE_SHARE_ID, shareId);
+            state.putString(STATE_SHARE_HOME, shareHome);
+            state.putBoolean(STATE_SHARE_HANDLED, shareHandled);
+        }
     }
 
     @Override
@@ -284,7 +328,43 @@ public class MainActivity extends AppCompatActivity {
         GoogleApiAvailability.getInstance().makeGooglePlayServicesAvailable(this);
         MainMessagingService.cancelAllNotifications(this);
         if (mediaUploadOperations != null) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                setEditorActive(true);
+            }
             mediaUploadOperations.reconcileScheduledUploads();
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    @Override
+    public void onTopResumedActivityChanged(boolean isTopResumedActivity) {
+        super.onTopResumedActivityChanged(isTopResumedActivity);
+        setEditorActive(isTopResumedActivity);
+    }
+
+    @Override
+    protected void onPause() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            setEditorActive(false);
+        }
+        super.onPause();
+    }
+
+    private void setEditorActive(boolean active) {
+        if (mediaUploadOperations == null) {
+            return;
+        }
+        String draftId = webClientCapabilities.setEditorActive(active);
+        if (active) {
+            mediaUploadOperations.addListener(mediaUploadListener);
+            if (draftId != null) {
+                mediaUploadOperations.assignToDraft(draftId, webClientCapabilities);
+            }
+            if (webClientCapabilities.isNativeMediaUploadEnabled()) {
+                mediaUploadOperations.requestStates();
+            }
+        } else {
+            mediaUploadOperations.removeListener(mediaUploadListener);
         }
     }
 
@@ -293,11 +373,8 @@ public class MainActivity extends AppCompatActivity {
         hideFullscreenView();
         pickFileCallback.cancel();
         pickFilesCallback.cancel();
-        if (mediaSelectionCoordinator != null) {
-            mediaSelectionCoordinator.close();
-        }
-        if (mediaUploadOperations != null && mediaUploadListener != null) {
-            mediaUploadOperations.removeListener(mediaUploadListener);
+        if (webClientCapabilities != null) {
+            webClientCapabilities.reset();
         }
         super.onDestroy();
     }
@@ -463,15 +540,16 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public String getSharedText() {
-                if (!Objects.equals(getIntent().getAction(), Intent.ACTION_SEND)) {
+                if (!MediaShare.isShare(getIntent())) {
                     return null;
                 }
-                return getIntent().getStringExtra(Intent.EXTRA_TEXT);
+                CharSequence text = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT);
+                return text != null ? text.toString() : null;
             }
 
             @Override
             public String getSharedTextType() {
-                if (!Objects.equals(getIntent().getAction(), Intent.ACTION_SEND)) {
+                if (!MediaShare.isShare(getIntent())) {
                     return null;
                 }
                 return Objects.equals(getIntent().getType(), "text/html") ? "html" : "text";
@@ -512,7 +590,6 @@ public class MainActivity extends AppCompatActivity {
         };
         webClientCapabilities = new WebClientCapabilities();
         jsMessages = new JsMessages(webView, getWebClientUri(), webClientCapabilities);
-        selectedMediaStore = new SelectedMediaStore(this);
         mediaUploadOperations = MediaUploadOperations.getInstance(
             this, Boolean.TRUE.equals(settings.getBool("mobile.developer"))
         );
@@ -551,8 +628,8 @@ public class MainActivity extends AppCompatActivity {
             }
 
         };
-        mediaUploadOperations.addListener(mediaUploadListener);
         mediaUploadOperations.cleanupExpiredSelections(Instant.now().minus(1, ChronoUnit.DAYS).toEpochMilli());
+        SelectedMediaStore selectedMediaStore = new SelectedMediaStore(this);
         mediaSelectionCoordinator = new MediaSelectionCoordinator(
             this, selectedMediaStore, jsMessages, webClientCapabilities
         );
@@ -670,6 +747,10 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void handleOnBackPressed() {
+                if (shareId != null && !shareHandled) {
+                    finish();
+                    return;
+                }
                 if (fullscreenView != null) {
                     hideFullscreenView();
                     return;
@@ -678,8 +759,50 @@ public class MainActivity extends AppCompatActivity {
             }
 
         });
+    }
 
-        webView.loadUrl(getWebViewUrl());
+    private void openIntent() {
+        String url = getWebViewUrl();
+        MediaShare share = MediaShare.from(getIntent());
+        if (share == null || shareHandled) {
+            getWebView().loadUrl(url);
+            return;
+        }
+
+        SharedPreferences prefs = getSharedPreferences(Preferences.GLOBAL, MODE_PRIVATE);
+        String home = prefs.getString(Preferences.HOME_LOCATION, null);
+        String token = prefs.getString(Preferences.HOME_TOKEN, null);
+        if (
+            home == null || home.isBlank()
+            || token == null || token.isBlank()
+            || shareHome != null && !shareHome.equals(home)
+        ) {
+            shareHandled = true;
+            Toast.makeText(this, R.string.media_share_connect, Toast.LENGTH_LONG).show();
+            getWebView().loadUrl(url);
+            return;
+        }
+
+        if (shareId == null) {
+            shareId = UUID.randomUUID().toString();
+            shareHome = home;
+        }
+        String pendingId = shareId;
+        SwipeRefreshLayout refresh = findViewById(R.id.swipeRefreshLayout);
+        refresh.setRefreshing(true);
+        mediaUploadOperations.startShared(share, pendingId, home, queued -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || !pendingId.equals(shareId)) {
+                return;
+            }
+            shareHandled = true;
+            if (queued == 0 || queued < share.uris().size()) {
+                Toast.makeText(this, R.string.media_share_failed, Toast.LENGTH_LONG).show();
+            }
+            getWebView().loadUrl(url);
+            if (queued > 0) {
+                requestUploadNotificationPermission();
+            }
+        }));
     }
 
     private void showFullscreenView(View view, WebChromeClient.CustomViewCallback callback) {
@@ -748,8 +871,8 @@ public class MainActivity extends AppCompatActivity {
                 .encodedQuery(intentUri.getEncodedQuery())
                 .build()
                 .toString();
-        } else if (Objects.equals(getIntent().getAction(), Intent.ACTION_SEND)) {
-            Uri homeUri = Uri.parse(prefs.getString(Preferences.HOME_LOCATION, null));
+        } else if (MediaShare.isShare(getIntent())) {
+            Uri homeUri = Uri.parse(prefs.getString(Preferences.HOME_LOCATION, ""));
             String homeOwnerName = prefs.getString(Preferences.HOME_OWNER_NAME, null);
             UniversalLocation uni = new UniversalLocation(
                 homeOwnerName, homeUri.getScheme(), homeUri.getAuthority(), "/compose", null, null
