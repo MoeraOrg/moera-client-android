@@ -3,8 +3,8 @@ package org.moera.android.settings;
 import android.content.Context;
 import android.util.Log;
 
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.moera.android.BuildConfig;
 import org.moera.android.R;
@@ -13,6 +13,7 @@ import org.moera.android.settings.type.BoolSettingType;
 import org.moera.android.settings.type.IntSettingType;
 import org.moera.android.settings.type.SettingTypeBase;
 import org.moera.android.settings.type.StringSettingType;
+import org.moera.lib.util.JsonUtil;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -22,6 +23,7 @@ import java.util.Map;
 public class SettingsMetadata {
 
     private static final String TAG = SettingsMetadata.class.getSimpleName();
+    private static final ObjectMapper OBJECT_MAPPER = JsonUtil.createMapper();
 
     private final Map<String, SettingTypeBase> types = new HashMap<>();
     private final Map<String, SettingDescriptor> descriptors = new HashMap<>();
@@ -32,8 +34,7 @@ public class SettingsMetadata {
         types.put("int", new IntSettingType());
         types.put("string", new StringSettingType());
 
-        ObjectMapper mapper = new ObjectMapper();
-        List<SettingDescriptor> data = mapper.readValue(
+        List<SettingDescriptor> data = OBJECT_MAPPER.readValue(
                 context.getResources().openRawResource(R.raw.settings),
                 new TypeReference<>() {
                 });

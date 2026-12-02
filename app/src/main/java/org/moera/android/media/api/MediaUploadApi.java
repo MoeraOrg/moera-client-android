@@ -3,6 +3,8 @@ package org.moera.android.media.api;
 import java.io.IOException;
 
 import androidx.annotation.Nullable;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.Call;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
@@ -17,8 +19,7 @@ import org.moera.lib.node.types.MediaUploadAttributes;
 import org.moera.lib.node.types.MediaUploadInfo;
 import org.moera.lib.node.types.PrivateMediaFileInfo;
 import org.moera.lib.node.types.Result;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
+import org.moera.lib.util.JsonUtil;
 
 /** Focused synchronous client for the resumable Moera media-upload protocol. */
 public class MediaUploadApi {
@@ -37,7 +38,7 @@ public class MediaUploadApi {
         this.client = client;
         this.userAgent = userAgent;
         this.allowInsecureHttp = allowInsecureHttp;
-        objectMapper = new ObjectMapper();
+        objectMapper = JsonUtil.createMapper();
     }
 
     public MediaUploadInfo create(
@@ -46,7 +47,7 @@ public class MediaUploadApi {
         try {
             RequestBody body = RequestBody.create(objectMapper.writeValueAsBytes(attributes), JSON);
             return execute(request(credentials, "media", "upload").post(body).build(), MediaUploadInfo.class);
-        } catch (JacksonException e) {
+        } catch (JsonProcessingException e) {
             throw new MediaUploadApiException("invalid-request", "Cannot encode upload request", false, e);
         }
     }
@@ -149,7 +150,7 @@ public class MediaUploadApi {
             }
             try {
                 return objectMapper.readValue(json, type);
-            } catch (JacksonException e) {
+            } catch (JsonProcessingException e) {
                 throw new MediaUploadApiException(
                     "invalid-response", "Node returned an invalid response", response.code(), false, true
                 );
@@ -172,7 +173,7 @@ public class MediaUploadApi {
             if (result.getMessage() != null && !result.getMessage().isBlank()) {
                 message = result.getMessage();
             }
-        } catch (JacksonException ignored) {
+        } catch (JsonProcessingException ignored) {
             // Do not expose an arbitrary response body to the bridge or logs.
         }
         boolean retryable = status == 429 || status >= 500;

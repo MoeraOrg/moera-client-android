@@ -20,6 +20,9 @@ import android.content.SharedPreferences;
 import android.util.Base64;
 import android.util.Log;
 import androidx.annotation.Nullable;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.OkHttpClient;
 import org.moera.android.BuildConfig;
 import org.moera.android.Preferences;
@@ -30,9 +33,7 @@ import org.moera.android.media.database.MediaUploadEntity;
 import org.moera.android.settings.Settings;
 import org.moera.android.util.MimeUtil;
 import org.moera.lib.node.types.MediaUploadInfo;
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
+import org.moera.lib.util.JsonUtil;
 
 /** Ordered bridge commands and durable native upload ownership. */
 public class MediaUploadOperations {
@@ -45,7 +46,7 @@ public class MediaUploadOperations {
     private final MediaUploadDao dao;
     private final MediaUploadApi api;
     private final MediaUploadScheduler scheduler;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonUtil.createMapper();
     private final ExecutorService commandExecutor = Executors.newSingleThreadExecutor();
     private final Set<String> activeRuns = ConcurrentHashMap.newKeySet();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
@@ -539,7 +540,7 @@ public class MediaUploadOperations {
             long confirmedBytes = getConfirmedBytes(info, upload, chunks);
             try {
                 upload.uploadedChunksJson = objectMapper.writeValueAsString(chunks);
-            } catch (JacksonException e) {
+            } catch (JsonProcessingException e) {
                 throw new MediaUploadFailure("storage", "Cannot store upload progress", false, false, e);
             }
             upload.serverUploadId = info.getId();
@@ -582,7 +583,7 @@ public class MediaUploadOperations {
             List<Integer> chunks = objectMapper.readValue(json, new TypeReference<List<Integer>>() {
             });
             return new LinkedHashSet<>(chunks);
-        } catch (JacksonException e) {
+        } catch (JsonProcessingException e) {
             throw new MediaUploadFailure("storage", "Stored upload progress is invalid", false, false, e);
         }
     }

@@ -6,14 +6,15 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.moera.android.BuildConfig;
 import org.moera.android.Preferences;
 import org.moera.android.settings.exception.DeserializeSettingValueException;
 import org.moera.android.settings.type.SettingTypeBase;
+import org.moera.lib.util.JsonUtil;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -26,6 +27,7 @@ import static android.content.Context.MODE_PRIVATE;
 public class Settings {
 
     private static final String TAG = Settings.class.getSimpleName();
+    private static final ObjectMapper OBJECT_MAPPER = JsonUtil.createMapper();
 
     private final Context context;
     private final SettingsMetadata settingsMetadata;
@@ -48,8 +50,7 @@ public class Settings {
             return;
         }
         try {
-            ObjectMapper mapper = new ObjectMapper();
-            List<Setting> settings = mapper.readValue(
+            List<Setting> settings = OBJECT_MAPPER.readValue(
                 data,
                 new TypeReference<>() {
                 }
@@ -57,7 +58,7 @@ public class Settings {
             for (Setting setting : settings) {
                 putValue(setting.getName(), setting.getValue());
             }
-        } catch (JacksonException e) {
+        } catch (JsonProcessingException e) {
             // ignore
         }
     }
@@ -145,10 +146,9 @@ public class Settings {
             settings.add(new Setting(name, serializeValue(desc.getType(), values.get(name))));
         }
 
-        ObjectMapper mapper = new ObjectMapper();
         try {
-            return mapper.writeValueAsString(settings);
-        } catch (JacksonException e) {
+            return OBJECT_MAPPER.writeValueAsString(settings);
+        } catch (JsonProcessingException e) {
             return "[]";
         }
     }

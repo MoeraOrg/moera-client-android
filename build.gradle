@@ -6,6 +6,12 @@ plugins {
 
 allprojects {
     repositories {
+        mavenLocal {
+            mavenContent {
+                includeGroup 'org.moera'
+                snapshotsOnly()
+            }
+        }
         google()
         mavenCentral()
     }

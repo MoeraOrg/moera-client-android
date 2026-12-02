@@ -16,6 +16,8 @@ import android.content.Context;
 import android.content.UriPermission;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.moera.android.media.api.ContentUriRequestBody;
 import org.moera.android.media.api.MediaUploadApi;
 import org.moera.android.media.api.MediaUploadApiException;
@@ -23,8 +25,6 @@ import org.moera.android.media.database.MediaUploadEntity;
 import org.moera.lib.node.types.MediaUploadAttributes;
 import org.moera.lib.node.types.MediaUploadInfo;
 import org.moera.lib.node.types.PrivateMediaFileInfo;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 /** Executes one resumable upload and checkpoints every server-confirmed chunk. */
 public class MediaUploadRunner {
@@ -125,7 +125,7 @@ public class MediaUploadRunner {
 
             try {
                 upload.resultJson = objectMapper.writeValueAsString(media);
-            } catch (JacksonException e) {
+            } catch (JsonProcessingException e) {
                 throw new MediaUploadFailure("storage", "Cannot store completed media", false, false, e);
             }
             upload.state = MediaUploadState.COMPLETED.name();
