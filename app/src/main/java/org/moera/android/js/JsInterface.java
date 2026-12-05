@@ -60,7 +60,7 @@ public class JsInterface {
     private static final String VIDEO_DIRECTORY = Environment.DIRECTORY_MOVIES + File.separator + "Moera";
     private static final String APP_FLAVOR_GOOGLE_PLAY = "google-play";
     private static final String APP_FLAVOR_APK = "apk";
-    private static final int API_VERSION = 3;
+    private static final int API_VERSION = 4;
 
     private final Context context;
     private final Settings settings;
@@ -453,6 +453,13 @@ public class JsInterface {
     }
 
     @JavascriptInterface
+    public void setStickerInput(String editorId, String accept) {
+        if (webClientCapabilities.setStickerInput(editorId, accept)) {
+            callback.restartStickerInput();
+        }
+    }
+
+    @JavascriptInterface
     public void startMediaUpload(String id, boolean downsize, String draftId) {
         if (webClientCapabilities.isNativeMediaUploadEnabled()) {
             mediaUploadOperations.start(
@@ -470,6 +477,11 @@ public class JsInterface {
         if (webClientCapabilities.isNativeMediaUploadEnabled()) {
             mediaUploadOperations.assignToDraft(draftId, webClientCapabilities);
         }
+    }
+
+    @JavascriptInterface
+    public void assignMediaUploadToDraft(String id, String draftId) {
+        mediaUploadOperations.assignToDraft(id, draftId, webClientCapabilities);
     }
 
     @JavascriptInterface

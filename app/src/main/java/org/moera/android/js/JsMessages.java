@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.util.Log;
 import android.webkit.WebMessage;
 import android.webkit.WebView;
+import androidx.annotation.Nullable;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -124,10 +125,11 @@ public class JsMessages {
     }
 
     public void mediaSelected(
-        Collection<SelectedMediaInfo> items, long webClientGeneration, Runnable rejected
+        Collection<SelectedMediaInfo> items, @Nullable String stickerEditorId, long webClientGeneration, Runnable rejected
     ) {
         sendNativeDocumentMessage(message -> {
             message.put("action", "media-selected");
+            message.put("stickerEditorId", stickerEditorId);
             JSONArray jsonItems = new JSONArray();
             for (SelectedMediaInfo item : items) {
                 JSONObject jsonItem = new JSONObject();
@@ -142,9 +144,12 @@ public class JsMessages {
         }, webClientGeneration, rejected);
     }
 
-    public void mediaSelectionFailed(String code, String text, long webClientGeneration) {
+    public void mediaSelectionFailed(
+        String code, String text, @Nullable String stickerEditorId, long webClientGeneration
+    ) {
         sendNativeDocumentMessage(message -> {
             message.put("action", "media-selection-failed");
+            message.put("stickerEditorId", stickerEditorId);
             JSONObject error = new JSONObject();
             error.put("code", code);
             error.put("message", text);
@@ -226,6 +231,7 @@ public class JsMessages {
     private static void putUploadIdentity(JSONObject message, MediaUploadEntity upload) throws JSONException {
         message.put("id", upload.mediaId);
         message.put("draftId", upload.draftId != null ? upload.draftId : JSONObject.NULL);
+        message.put("clientId", upload.clientId);
     }
 
 }

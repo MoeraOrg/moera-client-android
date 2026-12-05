@@ -18,6 +18,8 @@ public interface JsInterfaceCallback {
 
     void setSwipeRefreshEnabled(boolean enabled);
 
+    void restartStickerInput();
+
     void changeLanguage(String lang);
 
 }

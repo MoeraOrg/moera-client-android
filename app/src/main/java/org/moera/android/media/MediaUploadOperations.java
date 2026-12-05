@@ -150,6 +150,7 @@ public class MediaUploadOperations {
 
     public void assignToDraft(String draftId, WebClientCapabilities client) {
         long generation = client.getWebClientGeneration();
+        String clientId = client.getDraftAssignmentClientId();
         commandExecutor.execute(() -> {
             String homeLocation = currentHomeLocation();
             if (homeLocation == null || !client.canAssignToDraft(draftId, generation)) {
@@ -157,13 +158,37 @@ public class MediaUploadOperations {
             }
             List<String> ids;
             synchronized (databaseLock) {
-                ids = dao.assignUnassignedAndReturnIds(draftId, homeLocation, System.currentTimeMillis());
+                ids = dao.assignUnassignedAndReturnIds(draftId, homeLocation, clientId, System.currentTimeMillis());
             }
             for (String id : ids) {
                 MediaUploadEntity upload = get(id);
                 if (upload != null) {
                     emitState(upload);
                 }
+            }
+        });
+    }
+
+    public void assignToDraft(String id, String draftId, WebClientCapabilities client) {
+        long generation = client.getWebClientGeneration();
+        String clientId = client.getDraftAssignmentClientId();
+        if (clientId == null || draftId == null || draftId.isBlank()) {
+            return;
+        }
+        commandExecutor.execute(() -> {
+            String home = currentHomeLocation();
+            if (home == null || !client.isCurrentNativeDocument(generation)) {
+                return;
+            }
+            MediaUploadEntity upload;
+            synchronized (databaseLock) {
+                if (dao.assignOneIfUnassigned(id, draftId, home, clientId, System.currentTimeMillis()) == 0) {
+                    return;
+                }
+                upload = dao.get(id);
+            }
+            if (upload != null) {
+                emitState(upload);
             }
         });
     }
@@ -309,7 +334,7 @@ public class MediaUploadOperations {
             }
             if (existing.draftId == null && draftId != null) {
                 synchronized (databaseLock) {
-                    dao.assignOneIfUnassigned(id, draftId, System.currentTimeMillis());
+                    dao.assignOneIfUnassigned(id, draftId, null, null, System.currentTimeMillis());
                     existing = dao.get(id);
                 }
             }

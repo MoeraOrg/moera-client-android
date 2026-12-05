@@ -1,41 +1,60 @@
 package org.moera.android.media;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
 import androidx.annotation.Nullable;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.moera.android.util.MimeUtil;
 
 /** Capabilities negotiated by the currently loaded top-level web document. */
 public class WebClientCapabilities {
 
-    private boolean nativeMediaUpload;
+    public record StickerInput(String editorId, List<String> mimeTypes, long generation) {
+    }
+
+    private int nativeMediaUploadVersion;
     private String clientId;
     private long webClientGeneration;
     private boolean editorActive;
     private String deferredDraftId;
+    private StickerInput stickerInput;
 
     public synchronized void set(String json) throws JSONException {
         JSONObject capabilities = new JSONObject(json);
-        nativeMediaUpload = capabilities.optInt("nativeMediaUpload", 0) == 1;
-        clientId = nativeMediaUpload ? capabilities.optString("clientId", null) : null;
-        deferredDraftId = null;
-        if (clientId != null && clientId.isBlank()) {
-            clientId = null;
+        nativeMediaUploadVersion = capabilities.optInt("nativeMediaUpload", 0);
+        if (!isNativeMediaUploadEnabled()) {
+            stickerInput = null;
         }
+        clientId = isNativeMediaUploadEnabled()
+            && capabilities.opt("clientId") instanceof String id
+            && !id.isBlank() ? id : null;
+        deferredDraftId = null;
     }
 
     public synchronized void reset() {
-        nativeMediaUpload = false;
+        nativeMediaUploadVersion = 0;
         clientId = null;
         deferredDraftId = null;
         webClientGeneration++;
+        stickerInput = null;
     }
 
     public synchronized boolean isNativeMediaUploadEnabled() {
-        return nativeMediaUpload;
+        return nativeMediaUploadVersion == 1 || nativeMediaUploadVersion == 2;
     }
 
     public synchronized String getClientId() {
         return clientId;
+    }
+
+    /** Version 2 assigns this document's own uploads by ID and recovers older uploads in bulk. */
+    @Nullable
+    public synchronized String getDraftAssignmentClientId() {
+        return nativeMediaUploadVersion == 2 ? clientId : null;
     }
 
     public synchronized long getWebClientGeneration() {
@@ -43,7 +62,36 @@ public class WebClientCapabilities {
     }
 
     public synchronized boolean isCurrentNativeDocument(long generation) {
-        return nativeMediaUpload && webClientGeneration == generation;
+        return isNativeMediaUploadEnabled() && webClientGeneration == generation;
+    }
+
+    @Nullable
+    public synchronized StickerInput getStickerInput() {
+        return stickerInput;
+    }
+
+    /** A focused body supplies its accepted MIME types. Blur clears only that body's registration. */
+    public synchronized boolean setStickerInput(String editorId, String accept) {
+        if (!isNativeMediaUploadEnabled() || editorId == null || editorId.isBlank()) {
+            return false;
+        }
+        List<String> types = new ArrayList<>();
+        for (String type : MimeUtil.acceptedMimeTypes(new String[]{accept})) {
+            if (MimeUtil.isImageType(type) && type.length() > "image/".length() && !type.contains("*")) {
+                types.add(type);
+            }
+        }
+        if (types.isEmpty() && (stickerInput == null || !stickerInput.editorId().equals(editorId))) {
+            return false;
+        }
+        StickerInput next = types.isEmpty()
+            ? null
+            : new StickerInput(editorId, Collections.unmodifiableList(types), webClientGeneration);
+        if (Objects.equals(next, stickerInput)) {
+            return false;
+        }
+        stickerInput = next;
+        return true;
     }
 
     @Nullable

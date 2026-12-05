@@ -43,12 +43,35 @@ public class MediaUploadDaoTest {
         dao.insert(upload("two", "other-draft"));
         dao.insert(upload("three", null, "https://another-home/moera"));
 
-        List<String> assigned = dao.assignUnassignedAndReturnIds("new-draft", "https://home/moera", 10);
+        List<String> assigned = dao.assignUnassignedAndReturnIds("new-draft", "https://home/moera", null, 10);
 
         assertEquals(List.of("one"), assigned);
         assertEquals("new-draft", dao.get("one").draftId);
         assertEquals("other-draft", dao.get("two").draftId);
         assertNull(dao.get("three").draftId);
+    }
+
+    @Test
+    public void currentDocumentUploadsAreClaimedIndividuallyAndOlderUploadsAreRecoveredTogether() {
+        String home = "https://home/moera";
+        MediaUploadEntity shared = upload("shared", null);
+        shared.clientId = null;
+        MediaUploadEntity previous = upload("previous", null);
+        previous.clientId = "previous-document";
+        dao.insert(shared);
+        dao.insert(previous);
+        dao.insert(upload("local", null));
+
+        assertEquals(List.of("shared", "previous"),
+            dao.assignUnassignedAndReturnIds("recovery", home, "client", 10));
+        assertEquals("recovery", dao.get("shared").draftId);
+        assertEquals("recovery", dao.get("previous").draftId);
+        assertNull(dao.get("local").draftId);
+        assertEquals(0, dao.assignOneIfUnassigned("local", "wrong", home, "another-client", 11));
+        assertEquals(0, dao.assignOneIfUnassigned("local", "wrong", "other-home", "client", 11));
+        assertEquals(1, dao.assignOneIfUnassigned("local", "mine", home, "client", 11));
+        assertEquals(0, dao.assignOneIfUnassigned("local", "reassigned", home, "client", 12));
+        assertEquals("mine", dao.get("local").draftId);
     }
 
     @Test

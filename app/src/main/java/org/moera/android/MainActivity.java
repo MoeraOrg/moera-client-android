@@ -26,6 +26,7 @@ import android.provider.MediaStore;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -505,7 +506,7 @@ public class MainActivity extends AppCompatActivity {
 
     @SuppressLint("SetJavaScriptEnabled")
     private void initWebView() {
-        WebView webView = getWebView();
+        StickerWebView webView = getWebView();
 
         SwipeRefreshLayout swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout);
         swipeRefreshLayout.setOnRefreshListener(webView::reload);
@@ -578,6 +579,11 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
+            public void restartStickerInput() {
+                runOnUiThread(() -> getSystemService(InputMethodManager.class).restartInput(webView));
+            }
+
+            @Override
             public void changeLanguage(String lang) {
                 runOnUiThread(
                     () -> {
@@ -633,6 +639,7 @@ public class MainActivity extends AppCompatActivity {
         mediaSelectionCoordinator = new MediaSelectionCoordinator(
             this, selectedMediaStore, jsMessages, webClientCapabilities
         );
+        webView.setStickerInputHandler(webClientCapabilities, mediaSelectionCoordinator);
         webView.addJavascriptInterface(
             new JsInterface(
                 this,
@@ -932,7 +939,7 @@ public class MainActivity extends AppCompatActivity {
         return Uri.parse(getString(developer ? R.string.web_client_dev_url : R.string.web_client_url));
     }
 
-    private WebView getWebView() {
+    private StickerWebView getWebView() {
         return findViewById(R.id.webView);
     }
 

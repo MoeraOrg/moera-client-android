@@ -42,6 +42,11 @@ class MediaSelectionPreparer {
     }
 
     SelectedMediaInfo prepareShared(String id, Uri uri, MediaShare share) throws MediaSelectionException {
+        return prepareIncoming(id, uri, share.mimeType(), VISUAL_TYPES, share.persistable());
+    }
+
+    SelectedMediaInfo prepareIncoming(String id, Uri uri, String offeredType, String[] acceptTypes, boolean persistable)
+        throws MediaSelectionException {
         if (
             !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())
             || (context.getPackageName() + ".fileprovider").equals(uri.getHost())
@@ -54,15 +59,15 @@ class MediaSelectionPreparer {
         if (mimeType.equals("application/octet-stream") || mimeType.endsWith("/*")) {
             int dot = metadata.name().lastIndexOf('.');
             String inferred = dot >= 0 ? MimeUtil.extensionToMimeType(metadata.name().substring(dot)) : null;
-            mimeType = inferred != null ? inferred : share.mimeType();
+            mimeType = inferred != null && !inferred.equals("application/octet-stream") ? inferred : offeredType;
         }
-        if (!MimeUtil.matches(mimeType, VISUAL_TYPES) || mimeType.endsWith("/*")) {
-            throw new MediaSelectionException("type-not-accepted", "The shared item must be an image or video");
+        if (mimeType == null || mimeType.endsWith("/*") || !MimeUtil.matches(mimeType, acceptTypes)) {
+            throw new MediaSelectionException("type-not-accepted", "The incoming media type is not accepted");
         }
         if (metadata.size() > Integer.MAX_VALUE) {
             throw tooLarge();
         }
-        if (share.persistable() && metadata.size() > 0 && store.takeReadGrant(uri)) {
+        if (persistable && metadata.size() > 0 && store.takeReadGrant(uri)) {
             try {
                 return storeSelection(id, uri, metadata.name(), mimeType, metadata.size(), true, false);
             } finally {
