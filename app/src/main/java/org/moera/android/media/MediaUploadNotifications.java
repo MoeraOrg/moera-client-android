@@ -4,14 +4,12 @@ import java.util.Objects;
 
 import android.Manifest;
 import android.app.Notification;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
-import android.service.notification.StatusBarNotification;
 import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationChannelCompat;
@@ -97,23 +95,6 @@ public class MediaUploadNotifications {
         NotificationManagerCompat manager = NotificationManagerCompat.from(context);
         manager.cancel(runningNotificationId(mediaId));
         manager.cancel(resultNotificationId(mediaId));
-    }
-
-    public static void cancelNonUploadNotifications(Context context) {
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager == null) {
-            return;
-        }
-        for (StatusBarNotification notification : manager.getActiveNotifications()) {
-            if (!isUploadNotification(notification.getId())) {
-                manager.cancel(notification.getTag(), notification.getId());
-            }
-        }
-    }
-
-    public static boolean isUploadNotification(int notificationId) {
-        int prefix = notificationId & 0xf0000000;
-        return prefix == RESULT_NOTIFICATION_PREFIX || prefix == RUNNING_NOTIFICATION_PREFIX;
     }
 
     public static int runningNotificationId(String mediaId) {

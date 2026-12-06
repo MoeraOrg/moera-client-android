@@ -14,6 +14,11 @@
     <string name="save_video_failure">Video download failed</string>
     <string name="save_file_success">File downloaded</string>
     <string name="save_file_failure">File download failed</string>
+    <string name="download_channel_name">Downloads</string>
+    <string name="download_saving">Saving %1$s…</string>
+    <string name="download_open">Open</string>
+    <string name="download_cancelled">Download canceled</string>
+    <string name="download_open_failure">No app can open this file</string>
     <string name="media_upload_channel_name">Media uploads</string>
     <string name="media_upload_channel_description">Progress of large media and document uploads</string>
     <string name="media_upload_in_progress">Uploading %1$s</string>

@@ -11,6 +11,11 @@
     <string name="save_video_failure">לא ניתן לשמור את הסרטון</string>
     <string name="save_file_success">הקובץ נשמר</string>
     <string name="save_file_failure">לא ניתן לשמור את הקובץ</string>
+    <string name="download_channel_name">הורדות</string>
+    <string name="download_saving">מתבצעת שמירה של %1$s…</string>
+    <string name="download_open">פתיחה</string>
+    <string name="download_cancelled">ההורדה בוטלה</string>
+    <string name="download_open_failure">אין אפליקציה שיכולה לפתוח את הקובץ הזה</string>
     <string name="media_upload_channel_name">העלאת קובצי מדיה</string>
     <string name="media_upload_channel_description">התקדמות בהעלאת קובצי מדיה ומסמכים גדולים</string>
     <string name="media_upload_in_progress">מתבצעת העלאה של %1$s</string>

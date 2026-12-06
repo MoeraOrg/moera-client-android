@@ -11,6 +11,11 @@
     <string name="save_video_failure">Не удалось сохранить видео</string>
     <string name="save_file_success">Файл сохранен</string>
     <string name="save_file_failure">Не удалось сохранить файл</string>
+    <string name="download_channel_name">Загрузки</string>
+    <string name="download_saving">Сохраняем %1$s…</string>
+    <string name="download_open">Открыть</string>
+    <string name="download_cancelled">Загрузка отменена</string>
+    <string name="download_open_failure">Нет приложения для открытия этого файла</string>
     <string name="media_upload_channel_name">Загрузка медиафайлов</string>
     <string name="media_upload_channel_description">Ход загрузки больших медиафайлов и документов</string>
     <string name="media_upload_in_progress">Загрузка: %1$s</string>

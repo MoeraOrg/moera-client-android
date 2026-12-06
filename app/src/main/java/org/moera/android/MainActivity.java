@@ -55,6 +55,7 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import com.google.android.gms.common.GoogleApiAvailability;
 import com.google.firebase.messaging.FirebaseMessaging;
+import org.moera.android.download.DownloadFeedback;
 import org.moera.android.js.JsInterface;
 import org.moera.android.js.JsInterfaceCallback;
 import org.moera.android.js.JsMessages;
@@ -76,36 +77,54 @@ public class MainActivity extends AppCompatActivity {
 
     private static class WritePermissionCallback implements ActivityResultCallback<Boolean> {
 
-        Runnable runnable;
+        private final List<ActivityResultCallback<Boolean>> requests = new ArrayList<>();
 
-        public void setRunnable(Runnable runnable) {
-            this.runnable = runnable;
+        public void request(ActivityResultLauncher<String> launcher, Runnable granted, Runnable denied) {
+            requests.add(isGranted -> {
+                if (isGranted) {
+                    granted.run();
+                } else {
+                    denied.run();
+                }
+            });
+            if (requests.size() == 1) {
+                launcher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            }
         }
 
         @Override
         public void onActivityResult(Boolean isGranted) {
-            if (isGranted) {
-                runnable.run();
-            }
+            var answered = new ArrayList<>(requests);
+            requests.clear();
+            answered.forEach(request -> request.onActivityResult(isGranted));
         }
 
     }
 
     private static class NotificationPermissionCallback implements ActivityResultCallback<Boolean> {
 
-        Context context;
-        Runnable runnable;
+        private final Context context;
+        private Runnable runnable;
+        private boolean pending;
 
         public NotificationPermissionCallback(Context context) {
             this.context = context;
         }
 
-        public void setRunnable(Runnable runnable) {
-            this.runnable = runnable;
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        public void request(ActivityResultLauncher<String> launcher, Runnable ifGranted) {
+            if (ifGranted != null) {
+                runnable = ifGranted;
+            }
+            if (!pending) {
+                pending = true;
+                launcher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            }
         }
 
         @Override
         public void onActivityResult(Boolean isGranted) {
+            pending = false;
             if (isGranted) {
                 if (runnable != null) {
                     runnable.run();
@@ -257,6 +276,7 @@ public class MainActivity extends AppCompatActivity {
     private MediaSelectionCoordinator mediaSelectionCoordinator;
     private MediaUploadOperations mediaUploadOperations;
     private MediaUploadListener mediaUploadListener;
+    private DownloadFeedback downloadFeedback;
     private String shareId;
     private String shareHome;
     private boolean shareHandled;
@@ -286,13 +306,17 @@ public class MainActivity extends AppCompatActivity {
         initPermissions();
         markStoryAsRead();
         setContentView(R.layout.activity_main);
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.swipeRefreshLayout), (v, insets) -> {
-            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            Insets cutoutInsets = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
-            Insets total = Insets.max(systemBars, cutoutInsets);
-            v.setPadding(total.left, total.top, total.right, total.bottom);
+        View swipeRefresh = findViewById(R.id.swipeRefreshLayout);
+        View downloadProgress = findViewById(R.id.downloadProgressPanel);
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.mainLayout), (v, insets) -> {
+            Insets safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+            );
+            swipeRefresh.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            downloadProgress.setPadding(safe.left, safe.top, safe.right, 0);
             return insets;
         });
+        downloadFeedback = new DownloadFeedback(this, this::requestTransferNotificationPermission);
         initWebView();
         openIntent();
         initConnectivityMonitor();
@@ -321,6 +345,22 @@ public class MainActivity extends AppCompatActivity {
             state.putString(STATE_SHARE_HOME, shareHome);
             state.putBoolean(STATE_SHARE_HANDLED, shareHandled);
         }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (downloadFeedback != null) {
+            downloadFeedback.start();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (downloadFeedback != null) {
+            downloadFeedback.stop();
+        }
+        super.onStop();
     }
 
     @Override
@@ -469,11 +509,10 @@ public class MainActivity extends AppCompatActivity {
         if (nextAsk.isAfter(Instant.now())) {
             return;
         }
-        notificationPermissionCallback.setRunnable(ifGranted);
-        notificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+        notificationPermissionCallback.request(notificationsPermissionLauncher, ifGranted);
     }
 
-    private void requestUploadNotificationPermission() {
+    private void requestTransferNotificationPermission() {
         if (
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
             || ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -486,10 +525,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         prefs.edit().putBoolean(Preferences.UPLOAD_NOTIFICATION_PERMISSION_REQUESTED, true).apply();
-        runOnUiThread(() -> {
-            notificationPermissionCallback.setRunnable(null);
-            notificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
-        });
+        notificationPermissionCallback.request(notificationsPermissionLauncher, null);
     }
 
     private void registerWithFcm() {
@@ -516,7 +552,7 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void requestUploadNotificationPermission() {
-                MainActivity.this.requestUploadNotificationPermission();
+                runOnUiThread(MainActivity.this::requestTransferNotificationPermission);
             }
 
             @Override
@@ -557,11 +593,8 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
-            public void withWritePermission(Runnable runnable) {
-                runOnUiThread(() -> {
-                    writePermissionCallback.setRunnable(runnable);
-                    writePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE);
-                });
+            public void withWritePermission(Runnable granted, Runnable denied) {
+                runOnUiThread(() -> writePermissionCallback.request(writePermissionLauncher, granted, denied));
             }
 
             @Override
@@ -807,7 +840,7 @@ public class MainActivity extends AppCompatActivity {
             }
             getWebView().loadUrl(url);
             if (queued > 0) {
-                requestUploadNotificationPermission();
+                requestTransferNotificationPermission();
             }
         }));
     }

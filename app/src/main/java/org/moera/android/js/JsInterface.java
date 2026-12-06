@@ -2,18 +2,13 @@ package org.moera.android.js;
 
 import static android.content.Context.MODE_PRIVATE;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.UUID;
 
 import android.Manifest;
-import android.content.ContentResolver;
-import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -21,23 +16,18 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Environment;
-import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
-import android.webkit.MimeTypeMap;
 import android.webkit.URLUtil;
-import androidx.annotation.RequiresApi;
 import androidx.core.app.ActivityCompat;
-import androidx.core.content.FileProvider;
-import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.moera.android.BuildConfig;
 import org.moera.android.Preferences;
 import org.moera.android.R;
+import org.moera.android.download.DownloadService;
 import org.moera.android.media.MediaUploadOperations;
 import org.moera.android.media.WebClientCapabilities;
 import org.moera.android.settings.Settings;
@@ -46,18 +36,7 @@ import org.json.JSONException;
 
 public class JsInterface {
 
-    private static class MediaStorageException extends Exception {
-
-        public MediaStorageException(String message) {
-            super(message);
-        }
-
-    }
-
     private static final String TAG = JsInterface.class.getSimpleName();
-
-    private static final String IMAGE_DIRECTORY = Environment.DIRECTORY_PICTURES + File.separator + "Moera";
-    private static final String VIDEO_DIRECTORY = Environment.DIRECTORY_MOVIES + File.separator + "Moera";
     private static final String APP_FLAVOR_GOOGLE_PLAY = "google-play";
     private static final String APP_FLAVOR_APK = "apk";
     private static final int API_VERSION = 4;
@@ -154,240 +133,13 @@ public class JsInterface {
 
     @JavascriptInterface
     public void saveFile(String url, String fileName, String mimeType) {
-        boolean video = MimeUtil.isVideoType(mimeType);
-        if (video || MimeUtil.isImageType(mimeType)) {
-            saveMedia(url, fileName, mimeType, video);
-            return;
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            permittedSaveFileQ(url, fileName, mimeType);
-        } else if (
-            ActivityCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                == PackageManager.PERMISSION_GRANTED
-        ) {
-            permittedSaveFile(url, fileName, mimeType);
-        } else {
-            if (callback != null) {
-                callback.withWritePermission(() -> permittedSaveFile(url, fileName, mimeType));
-            }
-        }
-    }
-
-    private void saveMedia(String url, String fileName, String mimeType, boolean video) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            permittedSaveMediaQ(url, fileName, mimeType, video);
-        } else if (
-            ActivityCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                == PackageManager.PERMISSION_GRANTED
-        ) {
-            permittedSaveMedia(url, fileName, mimeType, video);
+        Runnable start = () -> DownloadService.start(context, url, fileName, mimeType);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            || ActivityCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED) {
+            start.run();
         } else if (callback != null) {
-            callback.withWritePermission(() -> permittedSaveMedia(url, fileName, mimeType, video));
-        }
-    }
-
-    private void permittedSaveMedia(String url, String fileName, String mimeType, boolean video) {
-        new Thread(() -> {
-            File file = null;
-            try {
-                URL in = new URL(url);
-                File directory = Environment.getExternalStoragePublicDirectory(
-                    video ? VIDEO_DIRECTORY : IMAGE_DIRECTORY
-                );
-                if (!directory.exists()) {
-                    directory.mkdirs();
-                }
-                String name = new File(fileName).getName();
-                File candidate = new File(directory, name);
-                file = candidate.createNewFile() ? candidate : File.createTempFile("moera-", "-" + name, directory);
-                IOUtils.copy(in, file);
-
-                ContentResolver resolver = context.getContentResolver();
-
-                ContentValues details = new ContentValues();
-                details.put(MediaStore.MediaColumns.DISPLAY_NAME, file.getName());
-                details.put(MediaStore.MediaColumns.MIME_TYPE, MimeUtil.toMediaStoreMimeType(mimeType));
-                details.put(MediaStore.MediaColumns.DATA, file.getPath());
-
-                Uri collection = video
-                    ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                    : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-                if (resolver.insert(collection, details) == null) {
-                    throw new MediaStorageException("resolver.insert() returned null");
-                }
-
-                if (callback != null) {
-                    callback.toast(context.getString(video ? R.string.save_video_success : R.string.save_image_success));
-                }
-            } catch (IOException | MediaStorageException | IllegalArgumentException | SecurityException e) {
-                if (file != null && !FileUtils.deleteQuietly(file) && BuildConfig.DEBUG) {
-                    Log.e(TAG, "Cannot remove incomplete media: " + file);
-                }
-                if (BuildConfig.DEBUG) {
-                    Log.e(TAG, "Media saving failed", e);
-                }
-                if (callback != null) {
-                    callback.toast(context.getString(video ? R.string.save_video_failure : R.string.save_image_failure));
-                }
-            }
-        }).start();
-    }
-
-    @RequiresApi(api = Build.VERSION_CODES.Q)
-    private void permittedSaveMediaQ(String url, String fileName, String mimeType, boolean video) {
-        new Thread(() -> {
-            ContentResolver resolver = context.getContentResolver();
-            Uri media = null;
-            try {
-                String mediaMimeType = MimeUtil.toMediaStoreMimeType(mimeType);
-                ContentValues details = new ContentValues();
-                details.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
-                details.put(MediaStore.MediaColumns.MIME_TYPE, mediaMimeType);
-                details.put(MediaStore.MediaColumns.RELATIVE_PATH, video ? VIDEO_DIRECTORY : IMAGE_DIRECTORY);
-                details.put(MediaStore.MediaColumns.IS_PENDING, 1);
-
-                Uri collection = video
-                    ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-                    : MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL);
-                try {
-                    media = resolver.insert(collection, details);
-                } catch (IllegalArgumentException e) {
-                    if (video && !MimeTypeMap.getSingleton().hasMimeType(mediaMimeType)) {
-                        // Some Android versions do not register rare video types such as RealMedia.
-                        permittedSaveFileQ(url, fileName, mimeType);
-                        return;
-                    }
-                    throw e;
-                }
-
-                URL in = new URL(url);
-                if (media == null) {
-                    throw new MediaStorageException("resolver.insert() returned null");
-                }
-                try (OutputStream out = resolver.openOutputStream(media)) {
-                    if (out == null) {
-                        throw new MediaStorageException("Cannot open output stream");
-                    }
-                    IOUtils.copy(in, out);
-                }
-
-                details.clear();
-                details.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                resolver.update(media, details, null, null);
-
-                if (callback != null) {
-                    callback.toast(context.getString(video ? R.string.save_video_success : R.string.save_image_success));
-                }
-            } catch (IOException | MediaStorageException | IllegalArgumentException | SecurityException e) {
-                if (media != null) {
-                    try {
-                        resolver.delete(media, null, null);
-                    } catch (RuntimeException cleanupException) {
-                        if (BuildConfig.DEBUG) {
-                            Log.e(TAG, "Cannot remove incomplete media", cleanupException);
-                        }
-                    }
-                }
-                if (BuildConfig.DEBUG) {
-                    Log.e(TAG, "Media saving failed", e);
-                }
-                if (callback != null) {
-                    callback.toast(context.getString(video ? R.string.save_video_failure : R.string.save_image_failure));
-                }
-            }
-        }).start();
-    }
-
-    private void permittedSaveFile(String url, String fileName, String mimeType) {
-        new Thread(() -> {
-            try {
-                URL in = new URL(url);
-                File directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                if (!directory.exists()) {
-                    directory.mkdirs();
-                }
-                File file = new File(directory, fileName);
-                IOUtils.copy(in, file);
-
-                if (callback != null) {
-                    callback.toast(context.getString(R.string.save_file_success));
-                }
-
-                if ("application/pdf".equals(mimeType)) {
-                    Uri fileUri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", file);
-                    openFile(fileUri, mimeType);
-                }
-            } catch (IOException e) {
-                if (BuildConfig.DEBUG) {
-                    Log.e(TAG, "File saving failed", e);
-                }
-                if (callback != null) {
-                    callback.toast(context.getString(R.string.save_file_failure));
-                }
-            }
-        }).start();
-    }
-
-    @RequiresApi(api = Build.VERSION_CODES.Q)
-    private void permittedSaveFileQ(String url, String fileName, String mimeType) {
-        new Thread(() -> {
-            try {
-                ContentResolver resolver = context.getContentResolver();
-
-                ContentValues details = new ContentValues();
-                details.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
-                details.put(MediaStore.Downloads.MIME_TYPE, mimeType);
-                details.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-                details.put(MediaStore.Downloads.IS_PENDING, 1);
-
-                Uri downloadsCollection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL);
-                Uri media = resolver.insert(downloadsCollection, details);
-
-                URL in = new URL(url);
-                if (media == null) {
-                    throw new MediaStorageException("resolver.insert() returned null");
-                }
-                try (OutputStream out = resolver.openOutputStream(media)) {
-                    if (out == null) {
-                        throw new MediaStorageException("Cannot open output stream");
-                    }
-                    IOUtils.copy(in, out);
-                }
-
-                details.clear();
-                details.put(MediaStore.Downloads.IS_PENDING, 0);
-                resolver.update(media, details, null, null);
-
-                if (callback != null) {
-                    callback.toast(context.getString(R.string.save_file_success));
-                }
-
-                if ("application/pdf".equals(mimeType)) {
-                    openFile(media, mimeType);
-                }
-            } catch (IOException | MediaStorageException e) {
-                if (BuildConfig.DEBUG) {
-                    Log.e(TAG, "File saving failed", e);
-                }
-                if (callback != null) {
-                    callback.toast(context.getString(R.string.save_file_failure));
-                }
-            }
-        }).start();
-    }
-
-    private void openFile(Uri uri, String mimeType) {
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(uri, mimeType);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            context.startActivity(intent);
-        } catch (Exception e) {
-            if (BuildConfig.DEBUG) {
-                Log.e(TAG, "Cannot open file", e);
-            }
+            callback.withWritePermission(start, () -> DownloadService.reportFailure(context, fileName, mimeType));
         }
     }
 

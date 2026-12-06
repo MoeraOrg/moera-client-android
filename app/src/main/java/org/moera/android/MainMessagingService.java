@@ -11,6 +11,7 @@ import java.util.Objects;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -20,6 +21,7 @@ import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
+import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
@@ -37,7 +39,6 @@ import com.bumptech.glide.request.transition.Transition;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 import org.apache.commons.lang3.ObjectUtils;
-import org.moera.android.media.MediaUploadNotifications;
 import org.moera.android.operations.PushRelayOperations;
 import org.moera.android.settings.Settings;
 import org.moera.android.util.AvatarUtil;
@@ -123,7 +124,12 @@ public class MainMessagingService extends FirebaseMessagingService {
     }
 
     public static void cancelAllNotifications(Context context) {
-        MediaUploadNotifications.cancelNonUploadNotifications(context);
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        for (StatusBarNotification notification : manager.getActiveNotifications()) {
+            if (CHANNEL_ID.equals(notification.getNotification().getChannelId())) {
+                manager.cancel(notification.getTag(), notification.getId());
+            }
+        }
     }
 
     @RequiresApi(api = Build.VERSION_CODES.TIRAMISU)

@@ -12,7 +12,7 @@ public interface JsInterfaceCallback {
 
     String getSharedTextType();
 
-    void withWritePermission(Runnable runnable);
+    void withWritePermission(Runnable granted, Runnable denied);
 
     void toast(String text);
 
