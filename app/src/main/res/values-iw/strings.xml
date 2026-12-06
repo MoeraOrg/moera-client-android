@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mark_as_read">סימון כנקרא</string>
+    <string name="compose_shortcut_short_label">פוסט חדש</string>
+    <string name="compose_shortcut_long_label">כתיבת פוסט חדש</string>
+    <string name="share_to">שיתוף באמצעות…</string>
+    <string name="url_no_handler">לא ניתן לפתוח את הקישור הזה</string>
+    <string name="save_image_success">התמונה נשמרה בגלריה</string>
+    <string name="save_image_failure">לא ניתן לשמור את התמונה</string>
+    <string name="save_video_success">הסרטון נשמר בגלריה</string>
+    <string name="save_video_failure">לא ניתן לשמור את הסרטון</string>
+    <string name="save_file_success">הקובץ נשמר</string>
+    <string name="save_file_failure">לא ניתן לשמור את הקובץ</string>
+    <string name="media_upload_channel_name">העלאת קובצי מדיה</string>
+    <string name="media_upload_channel_description">התקדמות בהעלאת קובצי מדיה ומסמכים גדולים</string>
+    <string name="media_upload_in_progress">מתבצעת העלאה של %1$s</string>
+    <string name="media_upload_completed">ההעלאה של %1$s הושלמה</string>
+    <string name="media_upload_failed">לא ניתן להעלות את %1$s</string>
+    <string name="media_upload_cancel">ביטול</string>
+    <string name="media_share_connect">יש להתחבר ל-Moera ואז לשתף שוב את קובצי המדיה.</string>
+    <string name="media_share_failed">לא ניתן היה לפתוח את כל התמונות והסרטונים ששותפו.</string>
+</resources>
