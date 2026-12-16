@@ -27,6 +27,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -802,14 +803,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openIntent() {
-        String url = getWebViewUrl();
+        SharedPreferences prefs = getSharedPreferences(Preferences.GLOBAL, MODE_PRIVATE);
+        String url = getWebViewUrl(getIntent(), prefs, getWebClientUri());
         MediaShare share = MediaShare.from(getIntent());
         if (share == null || shareHandled) {
             getWebView().loadUrl(url);
             return;
         }
 
-        SharedPreferences prefs = getSharedPreferences(Preferences.GLOBAL, MODE_PRIVATE);
         String home = prefs.getString(Preferences.HOME_LOCATION, null);
         String token = prefs.getString(Preferences.HOME_TOKEN, null);
         if (
@@ -895,47 +896,38 @@ public class MainActivity extends AppCompatActivity {
         callback.onCustomViewHidden();
     }
 
-    private String getWebViewUrl() {
-        SharedPreferences prefs = getSharedPreferences(Preferences.GLOBAL, MODE_PRIVATE);
-
-        String webViewUrl;
-
-        final String webClientUrl = getString(R.string.web_client_url);
-        final String webClientDevUrl = getString(R.string.web_client_dev_url);
-
-        if (Objects.equals(getIntent().getAction(), Intent.ACTION_VIEW) && getIntent().getData() != null) {
-            Uri.Builder builder = getWebClientUri().buildUpon();
-            Uri intentUri = getIntent().getData();
-            webViewUrl = builder
-                .encodedPath(intentUri.getEncodedPath())
-                .encodedQuery(intentUri.getEncodedQuery())
-                .build()
-                .toString();
-        } else if (MediaShare.isShare(getIntent())) {
+    static String getWebViewUrl(Intent intent, SharedPreferences prefs, Uri webClientUri) {
+        if (MediaShare.isShare(intent)) {
             Uri homeUri = Uri.parse(prefs.getString(Preferences.HOME_LOCATION, ""));
             String homeOwnerName = prefs.getString(Preferences.HOME_OWNER_NAME, null);
             UniversalLocation uni = new UniversalLocation(
                 homeOwnerName, homeUri.getScheme(), homeUri.getAuthority(), "/compose", null, null
             );
-            webViewUrl = getWebClientUri().buildUpon()
+            return webClientUri.buildUpon()
                 .encodedPath(uni.toString())
                 .build()
                 .toString();
-        } else if (getIntent().getData() != null) {
-            webViewUrl = getIntent().getData().toString();
-        } else if (getIntent().getExtras() != null && getIntent().getExtras().containsKey("url")) {
-            webViewUrl = getIntent().getExtras().getString("url", "");
-        } else {
-            webViewUrl = prefs.getString(Preferences.CURRENT_URL, webClientUrl);
         }
 
-        if (settings.getBool("mobile.developer")) {
-            webViewUrl = webViewUrl.replace(webClientUrl, webClientDevUrl);
-        } else {
-            webViewUrl = webViewUrl.replace(webClientDevUrl, webClientUrl);
+        String url = intent.getDataString();
+        if (url == null) {
+            url = intent.getStringExtra("url");
+        }
+        if (url == null) {
+            url = prefs.getString(Preferences.CURRENT_URL, webClientUri.toString());
+        }
+        if (!Intent.ACTION_VIEW.equals(intent.getAction()) && !URLUtil.isNetworkUrl(url)) {
+            return url;
         }
 
-        return webViewUrl;
+        // Push links can use moera.page without ACTION_VIEW. Keep storage and JS messages on the client origin.
+        Uri target = Uri.parse(url);
+        return webClientUri.buildUpon()
+            .encodedPath(target.getEncodedPath())
+            .encodedQuery(target.getEncodedQuery())
+            .encodedFragment(target.getEncodedFragment())
+            .build()
+            .toString();
     }
 
     private void initConnectivityMonitor() {
